@@ -14,7 +14,8 @@ export function signAccessToken(user) {
 }
 
 export function signRefreshToken(user) {
-  return jwt.sign({ sub: user._id.toString() }, process.env.JWT_REFRESH_SECRET, {
+  // jti: two logins in the same second must not give the same token
+  return jwt.sign({ sub: user._id.toString(), jti: crypto.randomUUID() }, process.env.JWT_REFRESH_SECRET, {
     expiresIn: process.env.JWT_REFRESH_EXPIRES || '30d',
   });
 }

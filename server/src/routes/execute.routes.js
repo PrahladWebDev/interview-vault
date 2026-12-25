@@ -3,7 +3,7 @@ import { body } from 'express-validator';
 import rateLimit from 'express-rate-limit';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { executeCode } from '../controllers/execute.controller.js';
+import { executeCode, runTests } from '../controllers/execute.controller.js';
 
 const router = Router();
 
@@ -11,6 +11,7 @@ const router = Router();
 // on top of the global one in index.js.
 const executeLimiter = rateLimit({
   windowMs: 60 * 1000,
+  keyGenerator: (req) => String(req.user._id),
   limit: 15,
   standardHeaders: true,
   legacyHeaders: false,
@@ -30,5 +31,7 @@ router.post(
   validate,
   executeCode
 );
+
+router.post('/tests', executeLimiter, runTests);
 
 export default router;

@@ -5,11 +5,11 @@ import mongoose from 'mongoose';
 const activitySchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    date: { type: String, required: true }, // 'YYYY-MM-DD' in server-local time
+    date: { type: String, required: true }, // 'YYYY-MM-DD' in the user's time zone
     count: { type: Number, default: 0 },
     events: [
       {
-        type: { type: String, enum: ['solved', 'reviewed', 'added', 'updated', 'imported'] },
+        type: { type: String, enum: ['solved', 'reviewed', 'added', 'updated', 'imported', 'practiced'] },
         question: { type: mongoose.Schema.Types.ObjectId, ref: 'Question' },
         title: String,
         remembered: { type: Boolean, default: null }, // only set for 'reviewed' events

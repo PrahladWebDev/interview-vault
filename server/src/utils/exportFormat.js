@@ -21,6 +21,8 @@ const EXPORT_FIELDS = [
   'resources',
   'notes',
   'theoryAnswer',
+  'testCases',
+  'sourceUrl',
   'createdAt',
 ];
 

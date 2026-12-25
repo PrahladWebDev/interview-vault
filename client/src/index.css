@@ -1,75 +1,88 @@
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/atkinson-hyperlegible-next';
+@import '@fontsource-variable/jetbrains-mono';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-html,
-body,
-#root {
-  height: 100%;
+/* Index cards on a desk: paper, navy ink, pen blue, a red margin line, a yellow highlighter */
+:root {
+  color-scheme: light;
+  --desk: 232 238 246;
+  --card: 255 255 255;
+  --well: 243 246 251;
+  --ink: 20 34 61;
+  --soft: 84 99 128;
+  --rule: 196 209 229;
+  --pen: 36 71 184;
+  --onpen: 255 255 255;
+  --mark: 255 222 74;
+  --red: 196 38 62;
+  --green: 18 116 82;
+  --amber: 148 92 0;
+}
+.dark {
+  color-scheme: dark;
+  --desk: 16 26 48;
+  --card: 26 39 68;
+  --well: 20 32 57;
+  --ink: 232 238 250;
+  --soft: 159 175 206;
+  --rule: 55 74 112;
+  --pen: 146 178 255;
+  --onpen: 16 26 48;
+  --mark: 255 222 74;
+  --red: 255 138 150;
+  --green: 104 214 168;
+  --amber: 245 190 92;
 }
 
-body {
-  background: radial-gradient(circle at 20% 0%, rgba(91, 141, 239, 0.12), transparent 55%),
-    radial-gradient(circle at 85% 15%, rgba(168, 85, 247, 0.1), transparent 50%), #0a0d14;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
+html, body, #root { height: 100%; }
+body { @apply bg-desk font-sans text-[17px] leading-relaxed text-ink antialiased; }
+h1, h2, h3 { @apply font-display font-semibold leading-tight tracking-tight; text-wrap: balance; }
+:focus-visible { outline: 3px solid rgb(var(--pen)); outline-offset: 2px; }
+::selection { background: rgb(var(--mark)); color: #14223d; }
 
 @layer components {
-  .glass-card {
-    @apply bg-white/[0.03] border border-white/[0.08] backdrop-blur-glass rounded-xl2 shadow-glass;
-  }
+  .btn { @apply inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap rounded-card border border-rule bg-card px-4 py-2 text-base font-semibold text-ink hover:border-pen disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-pen { @apply border-pen bg-pen text-onpen hover:brightness-110; }
+  .btn-plain { @apply border-transparent bg-transparent text-pen hover:border-rule; }
+  .btn-red { @apply text-red hover:border-red; }
+  .btn-icon { @apply px-2.5; }
+  .input { @apply w-full rounded-card border border-rule bg-card px-3 py-2 text-base text-ink placeholder:text-soft; }
+  .input:focus { outline: 3px solid rgb(var(--pen) / 0.35); outline-offset: 0; border-color: rgb(var(--pen)); }
+  .label { @apply mb-1 block text-[15px] font-semibold text-ink; }
+  .sheet { @apply rounded-card border border-rule bg-card; }
+  .tag { @apply inline-flex items-center rounded-sm bg-well px-2 py-0.5 text-[15px] text-soft; }
+  .link { @apply font-semibold text-pen underline-offset-4 hover:underline; }
 
-  .glass-panel {
-    @apply bg-surface/70 border border-white/[0.06] backdrop-blur-glass;
-  }
+  /* A real index card: a red line under the heading, blue lines below */
+  .index-card { @apply rounded-card border border-rule bg-card; }
+  .index-card > .head { border-bottom: 2px solid rgb(var(--red) / 0.75); }
+  .ruled { background-image: linear-gradient(rgb(var(--rule) / 0.55) 1px, transparent 1px); background-size: 100% 30px; background-position: 0 29px; line-height: 30px; }
 
-  .gradient-text {
-    @apply bg-accent-gradient bg-clip-text text-transparent;
-  }
-
-  .btn-primary {
-    @apply inline-flex items-center gap-2 rounded-xl bg-accent-gradient px-4 py-2 text-sm font-medium text-white shadow-glow transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none;
-  }
-
-  .btn-ghost {
-    @apply inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-white/[0.06];
-  }
-
-  .input-field {
-    @apply w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-100 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent-blue/50;
-  }
-
-  .badge {
-    @apply inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-xs font-medium;
-  }
+  .prose-card { @apply max-w-[72ch]; }
+  .prose-card > * + * { @apply mt-3; }
+  .prose-card :is(h1, h2, h3, h4) { @apply mt-5 font-display text-lg font-semibold; }
+  .prose-card ul { @apply list-disc space-y-1 pl-5; }
+  .prose-card ol { @apply list-decimal space-y-1 pl-5; }
+  .prose-card a { @apply text-pen underline; }
+  .prose-card code { @apply rounded-sm bg-well px-1 py-0.5 font-mono text-[0.86em]; }
+  .prose-card pre { @apply overflow-x-auto rounded-card border border-rule bg-well p-3 leading-normal; }
+  .prose-card pre code { @apply bg-transparent p-0; }
+  .prose-card blockquote { @apply border-l-4 border-rule pl-3 text-soft; }
+  .prose-card { overflow-wrap: anywhere; }
 }
 
-/* Visible keyboard focus, respected everywhere */
-:focus-visible {
-  outline: 2px solid #8b5cf6;
-  outline-offset: 2px;
-}
+dialog { color: inherit; }
+dialog::backdrop { background: rgb(10 18 36 / 0.55); }
+
+/* The answer side of a card turns up when you ask for it */
+@keyframes turn { from { transform: perspective(900px) rotateX(-70deg); opacity: 0; } }
+.turn { animation: turn 0.32s ease-out; transform-origin: top; }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-  }
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
 }
+
+.react-flow__controls-button { background: rgb(var(--card)) !important; border-color: rgb(var(--rule)) !important; fill: rgb(var(--ink)) !important; }

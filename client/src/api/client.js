@@ -10,8 +10,11 @@ export function setAccessToken(token) {
   accessToken = token;
 }
 
-export function getAccessToken() {
-  return accessToken;
+// keepalive: the request outlives the page (browsers allow about 64 KB for it)
+export function saveWhileClosing(id, body) {
+  try {
+    fetch(`/api/questions/${id}`, { method: 'PATCH', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`, 'X-Timezone': timezone }, body: JSON.stringify(body) }).catch(() => {});
+  } catch { /* nothing more can be done: the page is closing */ }
 }
 
 export function setUnauthorizedHandler(fn) {
@@ -24,10 +27,12 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
+  config.headers['X-Timezone'] = timezone; // so "today" means your today
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   return config;
 });
 
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 let refreshPromise = null;
 
 // Shared by the 401 interceptor below and by AuthContext's initial session
@@ -39,7 +44,9 @@ let refreshPromise = null;
 // Deduping to a single in-flight request avoids that race entirely.
 export function refreshSession() {
   if (!refreshPromise) {
-    refreshPromise = api.post('/auth/refresh').finally(() => {
+    // Tabs share the cookie, and each refresh replaces it: one tab at a time
+    const ask = () => api.post('/auth/refresh');
+    refreshPromise = (navigator.locks ? navigator.locks.request('iv-refresh', ask) : ask()).finally(() => {
       refreshPromise = null;
     });
   }
@@ -50,7 +57,7 @@ api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const { config, response } = error;
-    if (response?.status === 401 && !config._retry && config.url !== '/auth/refresh') {
+    if (response?.status === 401 && !config._retry && !/^\/auth\/(refresh|login|register|forgot|reset)/.test(config.url)) {
       config._retry = true;
       try {
         const { data } = await refreshSession();
@@ -58,8 +65,10 @@ api.interceptors.response.use(
         config.headers.Authorization = `Bearer ${data.accessToken}`;
         return api(config);
       } catch (refreshError) {
-        setAccessToken(null);
-        onUnauthorized();
+        if (refreshError.response?.status === 401) {
+          setAccessToken(null);
+          onUnauthorized();
+        }
         return Promise.reject(refreshError);
       }
     }

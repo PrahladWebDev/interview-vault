@@ -1,59 +1,38 @@
-// No physics-simulation dependency is installed, so this computes a simple
-// deterministic radial layout instead: each hub type (topic/company/
-// collection) gets its own ring, evenly spaced by count, and each question
-// node sits at the circular mean angle of the hubs it's connected to, at a
-// radius between the innermost and outermost hub rings.
-
-const RING_RADIUS = { topic: 260, company: 420, collection: 580 };
-const QUESTION_RADIUS = 340;
+// Every topic is a stack: its name on top and its questions below. The stacks stand in
+// columns, companies are above them and collections below, so no box covers another.
+const COL = 250;
+const ROW = 52;
+const GAP = 70;
 
 export function computeGraphLayout(nodes, edges) {
-  const byType = { topic: [], company: [], collection: [], question: [] };
-  for (const n of nodes) byType[n.type]?.push(n);
+  const topicOf = new Map(edges.filter((e) => e.kind === 'topic').map((e) => [e.target, e.source]));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const stacks = new Map(nodes.filter((n) => n.type === 'topic').map((n) => [n.id, []]));
+  const rest = [];
+  nodes.filter((n) => n.type === 'question').forEach((n) => (stacks.get(topicOf.get(n.id)) || rest).push(n));
 
-  const angleOf = new Map();
-  const positions = new Map();
+  const all = [...stacks].sort((a, b) => b[1].length - a[1].length).map(([id, list]) => [byId.get(id), ...list]);
+  for (let i = 0; i < rest.length; i += 12) all.push(rest.slice(i, i + 12)); // without a topic
 
-  for (const type of ['topic', 'company', 'collection']) {
-    const list = byType[type];
+  const cards = all.reduce((s, x) => s + x.length + 1, 0);
+  const columns = Math.max(1, Math.min(all.length, Math.round(Math.sqrt((cards * ROW) / COL) * 1.35)));
+  const height = Array(columns).fill(0);
+  const place = new Map();
+  for (const stack of all) {
+    const c = height.indexOf(Math.min(...height)); // the shortest column takes the next stack
+    stack.forEach((n, i) => place.set(n.id, { x: c * COL + (i ? 16 : 0), y: height[c] + i * ROW + (i ? 8 : 0) }));
+    height[c] += stack.length * ROW + GAP;
+  }
+
+  const row = (type, y, dir) => {
+    const list = nodes.filter((n) => n.type === type);
     list.forEach((n, i) => {
-      const angle = (2 * Math.PI * i) / Math.max(list.length, 1);
-      angleOf.set(n.id, angle);
-      positions.set(n.id, {
-        x: RING_RADIUS[type] * Math.cos(angle),
-        y: RING_RADIUS[type] * Math.sin(angle),
-      });
+      const inRow = Math.min(columns, list.length);
+      const start = ((columns - inRow) * COL) / 2;
+      place.set(n.id, { x: start + (i % columns) * COL, y: y + dir * Math.floor(i / columns) * 80 });
     });
-  }
-
-  // Build hub-angle lookups per question from edges.
-  const hubAnglesByQuestion = new Map();
-  for (const e of edges) {
-    const [hubId, questionId] = angleOf.has(e.source) ? [e.source, e.target] : [e.target, e.source];
-    if (!angleOf.has(hubId)) continue;
-    const list = hubAnglesByQuestion.get(questionId) || [];
-    list.push(angleOf.get(hubId));
-    hubAnglesByQuestion.set(questionId, list);
-  }
-
-  byType.question.forEach((n, i) => {
-    const angles = hubAnglesByQuestion.get(n.id);
-    let angle;
-    if (angles?.length) {
-      // Circular mean so e.g. angles near 0 and 2π don't average to π.
-      const sinSum = angles.reduce((s, a) => s + Math.sin(a), 0);
-      const cosSum = angles.reduce((s, a) => s + Math.cos(a), 0);
-      angle = Math.atan2(sinSum, cosSum);
-    } else {
-      angle = (2 * Math.PI * i) / Math.max(byType.question.length, 1);
-    }
-    // Small deterministic jitter so unconnected/co-angled questions don't stack exactly.
-    const jitter = ((i * 37) % 40) - 20;
-    positions.set(n.id, {
-      x: (QUESTION_RADIUS + jitter) * Math.cos(angle),
-      y: (QUESTION_RADIUS + jitter) * Math.sin(angle),
-    });
-  });
-
-  return nodes.map((n) => ({ ...n, position: positions.get(n.id) || { x: 0, y: 0 } }));
+  };
+  row('company', -170, -1);
+  row('collection', Math.max(...height, 0) + 90, 1);
+  return nodes.map((n) => ({ ...n, position: place.get(n.id) || { x: 0, y: 0 } }));
 }

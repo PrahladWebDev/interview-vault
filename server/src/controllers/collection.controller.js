@@ -9,20 +9,16 @@ const QUESTION_PREVIEW_FIELDS = 'title difficulty company topic solved favorite'
 export const listCollections = asyncHandler(async (req, res) => {
   const owner = req.user._id;
 
-  const collections = await Collection.aggregate([
-    { $match: { owner } },
-    {
-      $project: {
-        name: 1,
-        description: 1,
-        color: 1,
-        createdAt: 1,
-        updatedAt: 1,
-        questionCount: { $size: '$questions' },
-      },
-    },
-    { $sort: { updatedAt: -1 } },
+  const [rows, questions] = await Promise.all([
+    Collection.find({ owner }).sort({ updatedAt: -1 }).lean(),
+    Question.find({ owner }).select('solved').lean(),
   ]);
+  // Counted from the questions that still exist
+  const solved = new Map(questions.map((q) => [String(q._id), q.solved]));
+  const collections = rows.map(({ questions: ids, owner: _, ...c }) => {
+    const live = ids.map(String).filter((id) => solved.has(id));
+    return { ...c, questionCount: live.length, solvedCount: live.filter((id) => solved.get(id)).length };
+  });
 
   res.json({ success: true, collections });
 });
@@ -121,7 +117,7 @@ export const reorderCollectionQuestions = asyncHandler(async (req, res) => {
   if (!collection) throw ApiError.notFound('Collection not found');
 
   const newOrder = [].concat(req.body.questionIds || []).filter((id) => mongoose.isValidObjectId(id));
-  const current = collection.questions.map((id) => id.toString());
+  const current = (await Question.find({ _id: { $in: collection.questions }, owner: req.user._id }).select('_id')).map((q) => q._id.toString());
 
   const sameSet =
     newOrder.length === current.length &&

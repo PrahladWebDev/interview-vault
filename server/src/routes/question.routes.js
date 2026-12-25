@@ -13,6 +13,7 @@ import {
   markSolved,
   reviewQuestion,
   getFacets,
+  listDue,
 } from '../controllers/question.controller.js';
 
 const router = Router();
@@ -23,6 +24,7 @@ const idParam = [param('id').isMongoId().withMessage('Invalid question id')];
 
 router.get('/', listQuestions);
 router.get('/facets', getFacets);
+router.get('/due', listDue);
 
 router.post(
   '/',
@@ -46,7 +48,7 @@ router.post('/:id/solve', idParam, validate, markSolved);
 router.post(
   '/:id/review',
   idParam,
-  [body('remembered').optional().isBoolean()],
+  [body('rating').optional().isIn(['forgot', 'hard', 'easy']), body('remembered').optional().isBoolean().toBoolean()],
   validate,
   reviewQuestion
 );

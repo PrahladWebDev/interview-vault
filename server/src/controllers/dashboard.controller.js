@@ -1,34 +1,34 @@
-import Question from '../models/Question.js';
+import Question, { REVISION_INTERVALS_DAYS } from '../models/Question.js';
+import { liveStreak } from '../models/User.js';
+import { Interview } from '../models/index.js';
+import { dueFilter } from './question.controller.js';
+import { addDays, dayKey, endOfToday, startOfDay } from '../utils/day.js';
 import Activity from '../models/Activity.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const getSummary = asyncHandler(async (req, res) => {
   const owner = req.user._id;
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const endOfToday = new Date();
-  endOfToday.setHours(23, 59, 59, 999);
-
-  const [solved, pending, favorites, revisionDueToday] = await Promise.all([
-    Question.countDocuments({ owner, solved: true }),
-    Question.countDocuments({ owner, solved: false }),
-    Question.countDocuments({ owner, favorite: true }),
-    Question.countDocuments({
-      owner,
-      'revision.nextRevisionDate': { $lte: endOfToday },
-      'revision.status': { $in: ['learning', 'due'] },
-    }),
+  const today = dayKey(req.user.tz);
+  const solvedIn = { owner, solved: true };
+  const [total, solved, favorites, due, slots, mastered, tomorrow, nextInterview] = await Promise.all([
+    Question.countDocuments({ owner }), Question.countDocuments(solvedIn), Question.countDocuments({ owner, favorite: true }),
+    Question.countDocuments({ owner, ...dueFilter(req.user) }),
+    // How many cards sit in each slot of the revision box, and how many of them are due
+    Question.aggregate([
+      { $match: { ...solvedIn, 'revision.status': { $in: ['learning', 'due'] } } },
+      { $group: { _id: '$revision.stage', count: { $sum: 1 }, due: { $sum: { $cond: [{ $and: [{ $ne: ['$revision.nextRevisionDate', null] }, { $lt: ['$revision.nextRevisionDate', endOfToday(req.user.tz)] }] }, 1, 0] } } } },
+    ]),
+    Question.countDocuments({ ...solvedIn, 'revision.status': 'mastered' }),
+    Question.countDocuments({ ...solvedIn, 'revision.nextRevisionDate': { $gte: endOfToday(req.user.tz), $lt: startOfDay(req.user.tz, addDays(today, 2)) } }),
+    Interview.findOne({ owner, status: 'upcoming', date: { $gte: today } }).sort({ date: 1, time: 1 }).lean(),
   ]);
-
+  const bySlot = new Map(slots.map((s) => [s._id, s]));
   res.json({
     success: true,
     summary: {
-      solved,
-      pending,
-      favorites,
-      revisionDueToday,
-      currentStreak: req.user.currentStreak,
-      longestStreak: req.user.longestStreak,
+      total, solved, pending: total - solved, favorites, due, tomorrow, mastered, today,
+      box: REVISION_INTERVALS_DAYS.map((days, stage) => ({ days, count: bySlot.get(stage)?.count || 0, due: bySlot.get(stage)?.due || 0 })),
+      nextInterview, currentStreak: liveStreak(req.user), longestStreak: req.user.longestStreak,
     },
   });
 });
@@ -37,9 +37,7 @@ export const getHeatmap = asyncHandler(async (req, res) => {
   const owner = req.user._id;
   const days = Math.min(parseInt(req.query.days, 10) || 365, 365);
 
-  const since = new Date();
-  since.setDate(since.getDate() - days);
-  const sinceKey = since.toISOString().slice(0, 10);
+  const sinceKey = addDays(dayKey(req.user.tz), -days);
 
   const rows = await Activity.find({ owner, date: { $gte: sinceKey } })
     .select('date count -_id')
@@ -62,7 +60,7 @@ export const getTopicProgress = asyncHandler(async (req, res) => {
     },
     { $match: { _id: { $ne: '' } } },
     { $sort: { total: -1 } },
-    { $limit: 20 },
+    { $limit: 200 },
   ]);
 
   res.json({
@@ -88,7 +86,7 @@ export const getCompanyProgress = asyncHandler(async (req, res) => {
     },
     { $match: { _id: { $ne: '' } } },
     { $sort: { total: -1 } },
-    { $limit: 20 },
+    { $limit: 200 },
   ]);
 
   res.json({

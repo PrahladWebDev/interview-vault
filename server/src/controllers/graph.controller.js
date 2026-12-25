@@ -15,6 +15,7 @@ export const getGraph = asyncHandler(async (req, res) => {
     Collection.find({ owner }).select('name color questions'),
   ]);
 
+  const live = new Set(questions.map((q) => String(q._id)));
   const nodes = [];
   const edges = [];
   const topicIds = new Map();
@@ -64,6 +65,7 @@ export const getGraph = asyncHandler(async (req, res) => {
     const collectionNodeId = `collection:${c._id}`;
     nodes.push({ id: collectionNodeId, type: 'collection', label: c.name, color: c.color });
     for (const qId of c.questions) {
+      if (!live.has(String(qId))) continue; // the question was deleted
       edges.push({
         id: `e:${collectionNodeId}:${qId}`,
         source: collectionNodeId,

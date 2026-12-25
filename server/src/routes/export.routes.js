@@ -10,10 +10,9 @@ import { exportQuestions, exportCollection, importQuestions } from '../controlle
 //   POST /api/import/questions
 const router = Router();
 
-router.use(requireAuth);
-
 router.get(
   '/export/questions',
+  requireAuth,
   [query('format').optional().isIn(['json', 'markdown', 'pdf'])],
   validate,
   exportQuestions
@@ -21,6 +20,7 @@ router.get(
 
 router.get(
   '/export/collections/:id',
+  requireAuth,
   [param('id').isMongoId().withMessage('Invalid collection id'), query('format').optional().isIn(['json', 'markdown', 'pdf'])],
   validate,
   exportCollection
@@ -28,6 +28,7 @@ router.get(
 
 router.post(
   '/import/questions',
+  requireAuth,
   [body('questions').isArray({ min: 1 }).withMessage('questions array is required')],
   validate,
   importQuestions

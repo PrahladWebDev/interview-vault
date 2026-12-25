@@ -4,6 +4,8 @@ import Question, { DIFFICULTIES, EXPERIENCE_LEVELS, ROUNDS, LANGUAGES } from '..
 import Collection from '../models/Collection.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { pickQuestion } from './question.controller.js';
+import { addDays, dayKey, startOfDay } from '../utils/day.js';
 import { recordActivity } from '../utils/activity.js';
 import { buildJSONExport, buildMarkdownExport, toExportObject } from '../utils/exportFormat.js';
 
@@ -82,6 +84,12 @@ function streamQuestionsPDF(res, questions, { title, filename }) {
       if (exp.commonMistakes) doc.fontSize(10).fillColor('#222').text(`Common mistakes: ${exp.commonMistakes}`);
       if (exp.interviewTips) doc.fontSize(10).fillColor('#222').text(`Interview tips: ${exp.interviewTips}`);
       if (exp.alternativeSolutions) doc.fontSize(10).fillColor('#222').text(`Alternatives: ${exp.alternativeSolutions}`);
+      doc.moveDown(0.6);
+    }
+
+    if (q.theoryAnswer) {
+      doc.fontSize(12).fillColor('#111').text('Answer', { underline: true });
+      doc.fontSize(10).fillColor('#222').text(q.theoryAnswer);
       doc.moveDown(0.6);
     }
 
@@ -169,13 +177,14 @@ const IMPORTABLE_FIELDS = [
   'explanation',
   'resources',
   'notes',
+  'theoryAnswer',
+  'testCases',
+  'sourceUrl',
 ];
 
 function sanitizeImportedQuestion(raw) {
-  const clean = {};
-  for (const field of IMPORTABLE_FIELDS) {
-    if (raw[field] !== undefined) clean[field] = raw[field];
-  }
+  const clean = pickQuestion(raw, IMPORTABLE_FIELDS);
+  for (const f of ['description', 'notes', 'theoryAnswer', 'company', 'topic', 'subtopic']) if (clean[f] === null) delete clean[f];
   if (!clean.title || typeof clean.title !== 'string' || !clean.title.trim()) return null;
 
   if (clean.difficulty && !DIFFICULTIES.includes(clean.difficulty)) delete clean.difficulty;
@@ -184,6 +193,8 @@ function sanitizeImportedQuestion(raw) {
   if (Array.isArray(clean.codeExamples)) {
     clean.codeExamples = clean.codeExamples.filter((ex) => ex && LANGUAGES.includes(ex.language));
   }
+  if (Array.isArray(clean.testCases)) clean.testCases = clean.testCases.slice(0, 10);
+  clean.title = clean.title.trim().slice(0, 200);
   return clean;
 }
 
@@ -209,13 +220,19 @@ export const importQuestions = asyncHandler(async (req, res) => {
       skipped += 1;
       continue;
     }
-    toCreate.push({ ...clean, owner: req.user._id });
+    const doc = new Question({ ...clean, owner: req.user._id });
+    if (doc.solved) { // solved questions go straight into the revision box
+      doc.solvedAt = new Date();
+      doc.revision = { stage: 0, status: 'learning', lastReviewedAt: null, nextRevisionDate: startOfDay(req.user.tz, addDays(dayKey(req.user.tz), 1)) };
+    }
+    if (doc.validateSync()) { skipped += 1; continue; }
+    toCreate.push(doc);
   }
 
   if (toCreate.length === 0) throw ApiError.badRequest('No valid questions found in the import file');
 
   const created = await Question.insertMany(toCreate);
-  await recordActivity(req.user._id, { type: 'imported', count: created.length });
+  await recordActivity(req.user, { type: 'imported', title: `${created.length} question${created.length === 1 ? '' : 's'}` });
 
   res.status(201).json({
     success: true,

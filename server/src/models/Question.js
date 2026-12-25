@@ -24,6 +24,11 @@ const resourceLinkSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const testCaseSchema = new mongoose.Schema(
+  { input: { type: String, default: '', maxlength: 5000 }, expected: { type: String, default: '', maxlength: 5000 } },
+  { _id: false }
+);
+
 const questionSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
@@ -44,6 +49,8 @@ const questionSchema = new mongoose.Schema(
     personalRating: { type: Number, min: 0, max: 5, default: 0 },
 
     codeExamples: [codeExampleSchema],
+    testCases: { type: [testCaseSchema], validate: [(v) => v.length <= 10, 'A question can have at most 10 test cases'] },
+    sourceUrl: { type: String, trim: true, default: '', maxlength: 500 },
 
     explanation: {
       detailed: { type: String, default: '' },
@@ -85,7 +92,7 @@ const questionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-questionSchema.index({ title: 'text', description: 'text', notes: 'text', theoryAnswer: 'text', tags: 'text' });
 questionSchema.index({ owner: 1, createdAt: -1 });
+questionSchema.index({ owner: 1, 'revision.nextRevisionDate': 1 });
 
 export default mongoose.model('Question', questionSchema);

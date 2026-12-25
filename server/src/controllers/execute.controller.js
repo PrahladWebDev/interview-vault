@@ -66,7 +66,7 @@ async function getRuntimes() {
 
   let response;
   try {
-    response = await fetch(`${PISTON_BASE}/runtimes`, { headers: pistonHeaders() });
+    response = await fetch(`${PISTON_BASE}/runtimes`, { headers: pistonHeaders(), signal: AbortSignal.timeout(10000) });
   } catch (err) {
     console.error('[execute] Failed to reach Piston runtimes endpoint:', err.message);
     throw new ApiError(502, 'Could not reach the code execution service. Try again in a moment.');
@@ -95,85 +95,67 @@ function resolveRuntime(runtimes, language) {
   );
 }
 
-export const executeCode = asyncHandler(async (req, res) => {
-  const { language, code, stdin = '' } = req.body;
-
-  if (!language || !LANGUAGE_HINTS[language]) {
-    throw ApiError.badRequest(`Unsupported language: ${language}`);
-  }
-  if (typeof code !== 'string' || !code.trim()) {
-    throw ApiError.badRequest('Code must not be empty.');
-  }
-  if (code.length > MAX_CODE_LENGTH) {
-    throw ApiError.badRequest(`Code is too long to run (max ${MAX_CODE_LENGTH} characters).`);
-  }
-  if (typeof stdin !== 'string') {
-    throw ApiError.badRequest('stdin must be a string.');
-  }
-
-  const runtimes = await getRuntimes();
-  const runtime = resolveRuntime(runtimes, language);
-  if (!runtime) {
-    throw new ApiError(503, `No execution runtime is currently available for ${language}.`);
-  }
-
-  let pistonRes;
+async function run(runtime, language, code, stdin) {
+  let res;
   try {
-    pistonRes = await fetch(`${PISTON_BASE}/execute`, {
+    res = await fetch(`${PISTON_BASE}/execute`, {
       method: 'POST',
       headers: pistonHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
-        language: runtime.language,
-        version: runtime.version,
-        files: [{ name: FILE_NAMES[language] || 'main.txt', content: code }],
-        stdin,
-        compile_timeout: 3000,
-        run_timeout: 3000,
+        language: runtime.language, version: runtime.version, files: [{ name: FILE_NAMES[language] || 'main.txt', content: code }], stdin, compile_timeout: 3000, run_timeout: 3000,
       }),
+      signal: AbortSignal.timeout(20000),
     });
-  } catch (err) {
+  } catch {
     throw new ApiError(502, 'The code execution service is unreachable right now.');
   }
-
-  if (pistonRes.status === 429) {
-    throw new ApiError(429, 'The code execution service is rate-limited — wait a few seconds and try again.');
-  }
-  if (pistonRes.status === 403) {
-    console.error('[execute] Piston rejected the request (403) — check PISTON_SECRET matches the Nginx config.');
+  if (res.status === 429) throw new ApiError(429, 'The code execution service is busy. Wait a few seconds and try again.');
+  if (res.status === 403) {
+    console.error('[execute] Piston rejected the request (403): check PISTON_SECRET matches the Nginx config.');
     throw new ApiError(502, 'The code execution service rejected the request. Check server configuration.');
   }
-  if (!pistonRes.ok) {
-    const detail = await readErrorDetail(pistonRes);
-    console.error(`[execute] Piston execute failed (${pistonRes.status}) for ${language}:`, detail);
-    throw new ApiError(
-      502,
-      detail
-        ? `The code execution service returned an error: ${detail}`
-        : `The code execution service returned an error (status ${pistonRes.status}).`
-    );
+  if (!res.ok) {
+    const detail = await readErrorDetail(res);
+    console.error(`[execute] Piston execute failed (${res.status}) for ${language}:`, detail);
+    throw new ApiError(502, `The code execution service returned an error${detail ? `: ${detail.slice(0, 200)}` : ` (status ${res.status}).`}`);
   }
+  const r = await res.json();
+  return {
+    compile: r.compile ? { stdout: r.compile.stdout ?? '', stderr: r.compile.stderr ?? '', code: r.compile.code ?? null } : null,
+    run: { stdout: r.run?.stdout ?? '', stderr: r.run?.stderr ?? '', output: r.run?.output ?? '', code: r.run?.code ?? null, signal: r.run?.signal ?? null },
+  };
+}
 
-  const result = await pistonRes.json();
+async function prepare({ language, code }) {
+  if (!language || !Object.hasOwn(LANGUAGE_HINTS, language)) throw ApiError.badRequest(`Unsupported language: ${language}`);
+  if (typeof code !== 'string' || !code.trim()) throw ApiError.badRequest('Code must not be empty.');
+  if (code.length > MAX_CODE_LENGTH) throw ApiError.badRequest(`Code is too long to run (max ${MAX_CODE_LENGTH} characters).`);
+  const runtime = resolveRuntime(await getRuntimes(), language);
+  if (!runtime) throw new ApiError(503, `No execution runtime is currently available for ${language}.`);
+  return runtime;
+}
 
-  res.json({
-    success: true,
-    result: {
-      language: runtime.language,
-      version: runtime.version,
-      compile: result.compile
-        ? {
-            stdout: result.compile.stdout ?? '',
-            stderr: result.compile.stderr ?? '',
-            code: result.compile.code ?? null,
-          }
-        : null,
-      run: {
-        stdout: result.run?.stdout ?? '',
-        stderr: result.run?.stderr ?? '',
-        output: result.run?.output ?? '',
-        code: result.run?.code ?? null,
-        signal: result.run?.signal ?? null,
-      },
-    },
-  });
+export const executeCode = asyncHandler(async (req, res) => {
+  const { language, code, stdin = '' } = req.body;
+  if (typeof stdin !== 'string') throw ApiError.badRequest('stdin must be a string.');
+  const runtime = await prepare(req.body);
+  res.json({ success: true, result: { language: runtime.language, version: runtime.version, ...(await run(runtime, language, code, stdin)) } });
+});
+
+// Spaces at line ends and empty lines at the end do not make an answer wrong
+const tidy = (s) => String(s).replace(/\r/g, '').split('\n').map((l) => l.trimEnd()).join('\n').trimEnd();
+
+export const runTests = asyncHandler(async (req, res) => {
+  const { language, code } = req.body;
+  const cases = Array.isArray(req.body.cases) ? req.body.cases.slice(0, 10) : [];
+  if (!cases.length) throw ApiError.badRequest('Add at least one test case.');
+  const runtime = await prepare(req.body);
+  const results = [];
+  for (const c of cases) { // one by one: the sandbox is shared with other projects
+    const r = await run(runtime, language, code, String(c.input ?? ''));
+    if (r.compile && r.compile.code) return res.json({ success: true, compileError: r.compile.stderr || r.compile.stdout, results: [], passed: 0 });
+    const error = r.run.signal === 'SIGKILL' ? 'Stopped: it ran too long or used too much memory' : r.run.stderr;
+    results.push({ pass: r.run.code === 0 && tidy(r.run.stdout) === tidy(c.expected ?? ''), actual: r.run.stdout.slice(0, 5000), error: String(error || '').slice(0, 2000) });
+  }
+  return res.json({ success: true, results, passed: results.filter((r) => r.pass).length });
 });

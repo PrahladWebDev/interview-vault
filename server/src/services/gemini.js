@@ -3,8 +3,10 @@ import { ApiError } from '../utils/ApiError.js';
 // Thin wrapper around the Gemini API's generateContent endpoint. Configurable
 // via env so the model can be bumped without a code change as Google ships
 // newer Gemini releases.
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+// Google retires models from time to time. When the first one is gone (404), the
+// next is tried, so the AI features keep working until GEMINI_MODEL is changed.
+const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash'].filter(Boolean))];
+const GEMINI_BASE = process.env.GEMINI_API_URL || 'https://generativelanguage.googleapis.com/v1beta/models'; // changed only in tests
 
 function requireApiKey() {
   const key = process.env.GEMINI_API_KEY;
@@ -28,7 +30,7 @@ export async function generateContent({ contents, systemInstruction, jsonSchema,
     contents,
     generationConfig: {
       temperature,
-      maxOutputTokens: 2048,
+      maxOutputTokens: 8192, // newer models also spend this on thinking
       ...(jsonSchema ? { responseMimeType: 'application/json', responseSchema: jsonSchema } : {}),
     },
   };
@@ -37,17 +39,19 @@ export async function generateContent({ contents, systemInstruction, jsonSchema,
   }
 
   let response;
-  try {
-    response = await fetch(`${GEMINI_BASE}/${GEMINI_MODEL}:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    throw new ApiError(502, 'Could not reach the Gemini API.');
+  for (const model of MODELS) {
+    try {
+      response = await fetch(`${GEMINI_BASE}/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(60000),
+      });
+    } catch (err) {
+      throw new ApiError(502, err.name === 'TimeoutError' ? 'The AI took too long to answer. Try again.' : 'Could not reach the Gemini API.');
+    }
+    if (response.status !== 404) break;
+    console.warn(`[gemini] model ${model} is not available any more. Set GEMINI_MODEL in .env.`);
   }
 
   if (response.status === 429) {
@@ -69,6 +73,10 @@ export async function generateContent({ contents, systemInstruction, jsonSchema,
   }
   if (candidate.finishReason === 'SAFETY' || candidate.finishReason === 'RECITATION') {
     throw new ApiError(422, 'Gemini declined to respond to that request.');
+  }
+
+  if (candidate.finishReason === 'MAX_TOKENS') {
+    throw new ApiError(502, 'The AI answer was too long and got cut off. Try again with less text.');
   }
 
   const text = candidate.content?.parts?.map((p) => p.text || '').join('') ?? '';

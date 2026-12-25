@@ -33,22 +33,11 @@ export async function exportCollection(collectionId, collectionName, { format = 
   triggerDownload(data, `interviewvault-${slug || 'collection'}.${EXTENSIONS[format]}`);
 }
 
-// Reads a File (from an <input type="file"> or drop event), expects it to be
-// the JSON shape produced by exportQuestions/exportCollection, and imports it.
-export async function importQuestionsFromFile(file) {
-  const text = await file.text();
+// Reads a JSON file made by the export and gives back its questions
+export async function readExportFile(file) {
   let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error('That file is not valid JSON. Import only supports JSON exports.');
-  }
-
-  const questions = Array.isArray(parsed) ? parsed : parsed.questions;
-  if (!Array.isArray(questions) || questions.length === 0) {
-    throw new Error('No questions found in that file.');
-  }
-
-  const { data } = await api.post('/import/questions', { questions });
-  return data; // { success, imported, skipped, questions }
+  try { parsed = JSON.parse(await file.text()); } catch { throw new Error('This file is not a JSON export. Markdown and PDF files cannot be imported.'); }
+  const questions = Array.isArray(parsed) ? parsed : parsed?.questions;
+  if (!Array.isArray(questions) || !questions.length) throw new Error('There are no questions in this file.');
+  return questions;
 }

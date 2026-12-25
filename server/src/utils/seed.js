@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { dayKey } from './day.js';
 import { connectDB } from '../config/db.js';
 import User from '../models/User.js';
 import Question from '../models/Question.js';
@@ -132,7 +133,7 @@ async function seed() {
   for (let i = 0; i < 10; i++) {
     const d = new Date(today);
     d.setDate(d.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
+    const key = dayKey('Asia/Kolkata', d);
     await Activity.create({
       owner: user._id,
       date: key,

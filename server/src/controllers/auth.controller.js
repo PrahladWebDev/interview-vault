@@ -1,4 +1,12 @@
+import crypto from 'crypto';
 import User from '../models/User.js';
+import Question from '../models/Question.js';
+import Collection from '../models/Collection.js';
+import Activity from '../models/Activity.js';
+import { AnswerCheck, Interview, MockInterview } from '../models/index.js';
+import { emailReady, sendEmail } from '../services/mailer.js';
+import { findChatByCode, telegramReady } from '../services/telegram.js';
+import { deliver, reminderText } from '../services/reminders.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
@@ -174,4 +182,96 @@ export const revokeOtherSessions = asyncHandler(async (req, res) => {
   await user.save();
 
   res.json({ success: true, message: `Revoked ${removed} other session(s)` });
+});
+
+// --- Password and account ---------------------------------------------------
+
+const withPassword = async (req) => {
+  const user = await User.findById(req.user._id).select('+password +sessions');
+  if (!(await user.comparePassword(String(req.body.password || '')))) throw ApiError.badRequest('The current password is not right');
+  return user;
+};
+
+export const changePassword = asyncHandler(async (req, res) => {
+  const user = await withPassword(req);
+  const token = req.cookies?.[REFRESH_COOKIE_NAME];
+  user.password = req.body.newPassword;
+  user.sessions = user.sessions.filter((s) => token && s.tokenHash === hashToken(token)); // other devices are logged out
+  await user.save();
+  res.json({ success: true, message: 'Password changed. Other devices were logged out.' });
+});
+
+export const forgotPassword = asyncHandler(async (req, res) => {
+  if (!emailReady()) throw new ApiError(503, 'Password reset by email is not set up on this site yet.');
+  const user = await User.findOne({ email: String(req.body.email).toLowerCase() });
+  if (user) {
+    const token = crypto.randomBytes(32).toString('hex');
+    await User.updateOne({ _id: user._id }, { $set: { resetTokenHash: hashToken(token), resetExpires: new Date(Date.now() + 30 * 60 * 1000) } });
+    const link = `${process.env.CLIENT_URL || 'http://localhost:5173'}/reset-password/${token}`;
+    sendEmail({ to: user.email, subject: 'Reset your InterviewVault password', text: `Hi ${user.name},\n\nOpen this link to set a new password. It works for 30 minutes:\n${link}\n\nIf you did not ask for this, ignore this email.` })
+      .catch((err) => console.error('[mail] reset email failed:', err.message));
+  }
+  // The same answer either way, so nobody can find out who has an account
+  res.json({ success: true, message: 'If this email has an account, a reset link is on its way.' });
+});
+
+export const resetPassword = asyncHandler(async (req, res) => {
+  const user = await User.findOne({ resetTokenHash: hashToken(String(req.params.token)), resetExpires: { $gt: new Date() } }).select('+sessions');
+  if (!user) throw ApiError.badRequest('This link has expired or was already used. Ask for a new one.');
+  user.password = req.body.newPassword;
+  user.resetTokenHash = undefined;
+  user.resetExpires = undefined;
+  user.sessions = [];
+  await user.save();
+  res.json({ success: true, message: 'Password changed. Log in with the new one.' });
+});
+
+export const deleteAccount = asyncHandler(async (req, res) => {
+  const user = await withPassword(req);
+  const mine = { owner: user._id };
+  await Promise.all([Question, Collection, Activity, AnswerCheck, MockInterview, Interview].map((M) => M.deleteMany(mine)));
+  await user.deleteOne();
+  clearRefreshCookie(res);
+  res.json({ success: true, message: 'Your account and everything in it were deleted.' });
+});
+
+// --- Daily reminder ----------------------------------------------------------
+
+const reminderView = (u) => ({
+  email: u.reminder.email, telegram: u.reminder.telegram, hour: u.reminder.hour, telegramLinked: !!u.reminder.telegramChatId,
+  timezone: u.timezone, canEmail: emailReady(), canTelegram: telegramReady(),
+});
+export const getReminder = asyncHandler(async (req, res) => res.json({ success: true, reminder: reminderView(req.user) }));
+
+export const saveReminder = asyncHandler(async (req, res) => {
+  const { email, telegram, hour } = req.body;
+  if (email !== undefined) req.user.reminder.email = email === true;
+  if (telegram !== undefined) req.user.reminder.telegram = telegram === true && !!req.user.reminder.telegramChatId;
+  if (hour !== undefined) req.user.reminder.hour = Number(hour);
+  await req.user.save();
+  res.json({ success: true, reminder: reminderView(req.user) });
+});
+
+export const linkTelegram = asyncHandler(async (req, res) => {
+  if (!telegramReady()) throw new ApiError(503, 'Telegram is not set up on this site yet.');
+  req.user.reminder.telegramCode = crypto.randomBytes(8).toString('hex');
+  await req.user.save();
+  res.json({ success: true, link: `https://t.me/${process.env.TELEGRAM_BOT_USERNAME}?start=${req.user.reminder.telegramCode}` });
+});
+
+export const confirmTelegram = asyncHandler(async (req, res) => {
+  const code = req.user.reminder.telegramCode;
+  const chatId = code && telegramReady() ? await findChatByCode(code) : null;
+  if (!chatId) throw ApiError.badRequest('No message from you yet. Open the bot, press Start, then try again.');
+  Object.assign(req.user.reminder, { telegramChatId: chatId, telegramCode: '', telegram: true });
+  await req.user.save();
+  res.json({ success: true, reminder: reminderView(req.user) });
+});
+
+export const testReminder = asyncHandler(async (req, res) => {
+  if (!req.user.reminder.email && !req.user.reminder.telegram) throw ApiError.badRequest('Turn on email or Telegram first');
+  const text = (await reminderText(req.user)) || 'This is a test. Nothing is due today, so there would be no reminder.';
+  const errors = await deliver(req.user, text);
+  if (errors.length) throw new ApiError(502, `The test could not be sent: ${errors[0].message}`);
+  res.json({ success: true, message: 'Test sent' });
 });

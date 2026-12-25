@@ -13,6 +13,15 @@ import {
   listSessions,
   revokeSession,
   revokeOtherSessions,
+  changePassword,
+  forgotPassword,
+  resetPassword,
+  deleteAccount,
+  getReminder,
+  saveReminder,
+  linkTelegram,
+  confirmTelegram,
+  testReminder,
 } from '../controllers/auth.controller.js';
 
 const router = Router();
@@ -82,5 +91,18 @@ router.delete(
   validate,
   revokeSession
 );
+
+const newPassword = body('newPassword').isLength({ min: 8 }).withMessage('Password must be at least 8 characters').matches(/\d/).withMessage('Password must contain a number');
+
+router.post('/forgot-password', authLimiter, [body('email').isEmail().withMessage('A valid email is required').normalizeEmail()], validate, forgotPassword);
+router.post('/reset-password/:token', authLimiter, [newPassword], validate, resetPassword);
+router.post('/change-password', authLimiter, requireAuth, [newPassword], validate, changePassword);
+router.delete('/me', authLimiter, requireAuth, deleteAccount);
+
+router.get('/reminder', requireAuth, getReminder);
+router.patch('/reminder', requireAuth, [body('hour').optional().isInt({ min: 0, max: 23 })], validate, saveReminder);
+router.post('/reminder/telegram', requireAuth, linkTelegram);
+router.post('/reminder/telegram/confirm', requireAuth, confirmTelegram);
+router.post('/reminder/test', authLimiter, requireAuth, testReminder);
 
 export default router;
