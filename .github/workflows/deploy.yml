@@ -33,7 +33,7 @@ jobs:
         working-directory: server
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/iv_test
-      - run: npm ci && npm run build
+      - run: npm ci && npm test && npm run build
         working-directory: client
 
   # ─────────────────────────────────────────────────────────────────

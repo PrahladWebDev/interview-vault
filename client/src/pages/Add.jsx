@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, packs, questions } from '../api/index.js';
-import { readExportFile } from '../api/exportImport.js';
+import { readFile } from '../api/exportImport.js';
 import { useSubmit } from '../hooks/useSubmit.js';
 import { toast } from '../lib/toast.js';
 import { DIFFICULTIES, plural } from '../lib/words.js';
 import { Difficulty, Field, Loading, PageTitle, Select, Tabs } from '../components/ui.jsx';
 
-const FROM = { write: 'Write one', packs: 'Ready packs', leetcode: 'LeetCode link', text: 'Pasted text', file: 'From a file' };
+const FROM = { write: 'Write one', packs: 'Ready packs', leetcode: 'LeetCode link', text: 'Pasted text', file: 'Upload a file' };
 
 const useRefresh = () => { const qc = useQueryClient(); return () => ['questions', 'summary', 'facets', 'topics', 'companies', 'collections', 'packs', 'weak', 'graph', 'heatmap'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
 const Problem = ({ text }) => text && <p role="alert" className="text-red">{text}</p>;
@@ -80,19 +80,32 @@ function Leetcode() {
   );
 }
 
-// A list to look over before anything is saved
-function Choose({ list, onBack }) {
+// A list to look over before anything is saved. With a name, it becomes a collection.
+function Choose({ list, name = '', onBack }) {
   const go = useNavigate();
   const refresh = useRefresh();
   const [on, setOn] = useState(() => new Set(list.keys()));
+  const [collection, setCollection] = useState(name);
+  const groups = [];
+  list.forEach((q, i) => { const topic = String(q.topic || 'No topic'); if (groups.at(-1)?.topic !== topic) groups.push({ topic, items: [] }); groups.at(-1).items.push(i); });
+  const set = (ids, yes) => setOn((s) => { const n = new Set(s); ids.forEach((i) => (yes ? n.add(i) : n.delete(i))); return n; });
   const { submit, busy, error } = useSubmit(async () => {
-    const r = await questions.import(list.filter((_, i) => on.has(i)));
-    refresh(); toast(`${plural(r.imported, 'question')} added${r.skipped ? `, ${r.skipped} could not be read` : ''}`); go('/library');
+    const r = await questions.import(list.filter((_, i) => on.has(i)), collection.trim());
+    refresh();
+    toast([r.imported ? `${plural(r.imported, 'question')} added` : 'Nothing new in this file', r.already && `${r.already} were there already`, r.skipped && `${r.skipped} could not be read`].filter(Boolean).join(', '));
+    go(r.collectionId ? `/collections/${r.collectionId}/read` : '/library');
   });
   return (
     <form onSubmit={submit} className="space-y-4">
       <p>Found {plural(list.length, 'question')}. Untick what you do not want.</p>
-      <ul className="max-h-[55vh] divide-y divide-rule overflow-auto border-y border-rule">{list.map((q, i) => <li key={i}><label className="flex cursor-pointer items-start gap-3 py-2.5"><input type="checkbox" className="mt-1.5 h-[18px] w-[18px] accent-[rgb(var(--pen))]" checked={on.has(i)} onChange={() => setOn((s) => { const n = new Set(s); if (!n.delete(i)) n.add(i); return n; })} /><span className="flex-1"><span className="font-semibold">{String(q.title || 'No title')}</span><span className="block text-[15px] text-soft">{String(q.topic || '')}{q.theoryAnswer ? ' with an answer' : ''}</span></span><Difficulty value={String(q.difficulty || '')} /></label></li>)}</ul>
+      {name && <Field className="max-w-xl" label="Collection" maxLength={100} value={collection} onChange={setCollection} hint="Keeps the file together, in its own order. Leave it empty to add only the questions." />}
+      <div className="max-h-[55vh] overflow-auto border-y border-rule">
+        {groups.map((g, n) => { const count = g.items.filter((i) => on.has(i)).length; return (
+          <section key={n}>
+            <label className="sticky top-0 flex cursor-pointer items-center gap-3 border-b border-rule bg-well px-2 py-2 font-display font-semibold"><input type="checkbox" className="h-[18px] w-[18px] accent-[rgb(var(--pen))]" checked={count === g.items.length} ref={(el) => { if (el) el.indeterminate = count > 0 && count < g.items.length; }} onChange={() => set(g.items, count < g.items.length)} /><span className="flex-1">{g.topic}</span><span className="text-[15px] font-normal text-soft">{count} of {g.items.length}</span></label>
+            <ul className="divide-y divide-rule border-b border-rule">{g.items.map((i) => { const q = list[i]; return <li key={i}><label className="flex cursor-pointer items-start gap-3 px-2 py-2"><input type="checkbox" className="mt-1.5 h-[18px] w-[18px] accent-[rgb(var(--pen))]" checked={on.has(i)} onChange={() => set([i], !on.has(i))} /><span className="flex-1">{String(q.title || 'No title')}{!q.theoryAnswer && !name && <span className="block text-[15px] text-soft">No written answer</span>}</span>{q.difficulty && <Difficulty value={String(q.difficulty)} />}</label></li>; })}</ul>
+          </section>); })}
+      </div>
       <Problem text={error} /><div className="flex gap-2"><button className="btn btn-pen" disabled={busy || !on.size}>{busy ? 'Adding' : `Add ${plural(on.size, 'question')}`}</button><button type="button" className="btn" onClick={onBack}>Back</button></div>
     </form>
   );
@@ -112,14 +125,23 @@ function Paste() {
 }
 
 function File() {
-  const [list, setList] = useState(null);
+  const [found, setFound] = useState(null);
   const [error, setError] = useState('');
-  const read = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; setError(''); try { setList(await readExportFile(f)); } catch (err) { setError(err.message); } };
-  if (list) return <Choose list={list} onBack={() => setList(null)} />;
+  const [over, setOver] = useState(false);
+  const read = async (f) => { if (!f) return; setError(''); try { setFound(await readFile(f)); } catch (err) { setError(err.message); } };
+  if (found) return <Choose list={found.questions} name={found.name} onBack={() => setFound(null)} />;
   return (
-    <div className="max-w-2xl space-y-4">
-      <p>Choose a JSON file that was downloaded from InterviewVault. Answers, code, test cases and notes come back too.</p>
-      <label className="btn btn-pen cursor-pointer focus-within:outline focus-within:outline-[3px]">Choose a file<input type="file" accept=".json,application/json" className="sr-only" onChange={read} /></label>
+    <div className="max-w-2xl space-y-5">
+      <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); read(e.dataTransfer.files[0]); }} className={`rounded-card border-2 border-dashed px-5 py-9 text-center ${over ? 'border-pen bg-well' : 'border-rule'}`}>
+        <p className="mb-3 font-display text-lg font-semibold">Your preparation notes as a Markdown file</p>
+        <label className="btn btn-pen cursor-pointer focus-within:outline focus-within:outline-[3px]">Choose a file<input type="file" accept=".md,.markdown,.txt,.json,text/markdown,text/plain,application/json" className="sr-only" onChange={(e) => { const f = e.target.files[0]; read(f); e.target.value = ''; }} /></label>
+        <p className="mt-3 text-[15px] text-soft">Or drop it here. .md, .txt or a JSON download from InterviewVault.</p>
+      </div>
+      <Problem text={error} />
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div><h2 className="mb-1 text-lg">How a file is read</h2><p className="text-soft">Each heading with text below it becomes a card. The heading above it becomes the topic. You see the list before anything is saved, and no AI is used.</p></div>
+        <pre className="overflow-x-auto rounded-card border border-rule bg-well p-3 font-mono text-[15px] leading-normal">{'# My preparation\n## JavaScript\n### Q1. What is a closure?\nA function that remembers\nits outer variables.'}</pre>
+      </div>
     </div>
   );
 }

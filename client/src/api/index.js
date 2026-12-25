@@ -40,7 +40,7 @@ export const questions = {
   search: (q) => get('/search', { q }).then((d) => d.results),
   run: (b) => post('/execute', b).then((d) => d.result),
   test: (b) => post('/execute/tests', b),
-  import: (list) => post('/import/questions', { questions: list }),
+  import: (list, collection) => post('/import/questions', { questions: list, collection }),
   leetcode: (url) => post('/leetcode', { url }),
 };
 
@@ -75,6 +75,7 @@ export const interviews = {
 export const collections = {
   list: () => get('/collections').then((d) => d.collections),
   one: (id) => get(`/collections/${id}`).then((d) => d.collection),
+  read: (id) => get(`/collections/${id}`, { full: 1 }).then((d) => d.collection),
   forQuestion: (id) => get(`/collections/for-question/${id}`).then((d) => d.collections),
   add: (b) => post('/collections', b).then((d) => d.collection),
   save: (id, b) => patch(`/collections/${id}`, b).then((d) => d.collection),

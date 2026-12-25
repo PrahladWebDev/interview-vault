@@ -21,6 +21,7 @@ const Question = lazy(() => import('./pages/Question.jsx'));
 const Add = lazy(() => import('./pages/Add.jsx'));
 const Collections = lazy(() => import('./pages/Collections.jsx'));
 const Collection = lazy(() => import('./pages/Collection.jsx'));
+const Read = lazy(() => import('./pages/Read.jsx'));
 const Groups = lazy(() => import('./pages/Groups.jsx'));
 const Map = lazy(() => import('./pages/Map.jsx'));
 const Interviews = lazy(() => import('./pages/Interviews.jsx'));
@@ -69,6 +70,7 @@ export default function App() {
               <Route path="/questions/:id" element={<Question />} />
               <Route path="/collections" element={<Collections />} />
               <Route path="/collections/:id" element={<Collection />} />
+              <Route path="/collections/:id/read" element={<Read />} />
               <Route path="/topics" element={<Groups kind="topic" />} />
               <Route path="/topics/:name" element={<Library kind="topic" />} />
               <Route path="/companies" element={<Groups kind="company" />} />

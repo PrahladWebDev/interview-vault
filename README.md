@@ -11,7 +11,7 @@ Interview questions on cards. Write a question once, and it comes back on the ri
 **Vault**
 - Questions with an answer, code in 7 languages, private notes, links, tags and a rating. Everything saves by itself.
 - Run code in a sandbox, also against test cases.
-- Add questions by hand, from ready packs, from a LeetCode link, from pasted text, or from a JSON export.
+- Add questions by hand, from ready packs, from a LeetCode link, from pasted text, from a JSON export, or by uploading a Markdown file: each heading becomes a card, and the heading above it the topic.
 - Collections in your own order, with a public link to share them. Notes and companies are never shared.
 - Topics, companies, a map, search (Ctrl K), and downloads as JSON, Markdown or PDF.
 

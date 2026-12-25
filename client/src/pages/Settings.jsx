@@ -28,7 +28,7 @@ export default function Settings() {
       <Block title="Colours"><div className="flex flex-wrap gap-2" role="group" aria-label="Colours">{[['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as the device']].map(([v, l]) => <button key={v} className={`btn ${theme === v ? 'border-ink bg-mark text-[#14223d]' : ''}`} aria-pressed={theme === v} onClick={() => setTheme(v)}>{l}</button>)}</div></Block>
       <Block title="Daily reminder" text="Only on days when cards are due or an interview is near."><Reminder /></Block>
       <Block title="AI" text="Answer checks, mock interviews, quizzes and summaries."><p>{usage ? `${usage.used} of ${usage.limit} requests used today. It starts again at midnight.` : 'Loading'}</p></Block>
-      <Block title="Your data"><p>Download everything as a JSON file. You can bring it back with Add a question, From a file.</p><button className="btn" onClick={() => exportQuestions({ format: 'json' }).catch(() => toast('The file could not be made. Try again.', 'error'))}>Download my questions</button></Block>
+      <Block title="Your data"><p>Download everything as a JSON file. You can bring it back with Add a question, Upload a file.</p><button className="btn" onClick={() => exportQuestions({ format: 'json' }).catch(() => toast('The file could not be made. Try again.', 'error'))}>Download my questions</button></Block>
       <Block title="Password"><Password /></Block>
       <Block title="Devices" text="Where you are logged in."><Sessions /></Block>
       <Block title="Delete account"><Delete /></Block>

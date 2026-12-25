@@ -288,3 +288,17 @@ test('nobody reaches another person\'s questions, and everything private needs a
   for (const [m, p] of [['GET', ''], ['PATCH', ''], ['DELETE', ''], ['POST', '/solve'], ['POST', '/review'], ['POST', '/favorite']]) assert.equal((await x.call(m, `/questions/${q._id}${p}`, m === 'GET' ? undefined : {})).code, 404);
   for (const p of ['/questions', '/questions/due', '/mocks', '/interviews', '/packs', '/weak-topics', '/export/questions', '/ai-usage', '/auth/reminder']) assert.equal((await client().call('GET', p)).code, 401, p);
 });
+
+test('a file goes into its own collection, in order, and can be uploaded again', async () => {
+  const c = await signUp();
+  await add(c, { title: 'B', theoryAnswer: 'mine' }); // the same title elsewhere in the vault does not block it
+  const body = { collection: 'My prep', questions: ['A', 'B', 'C'].map((title) => ({ title, theoryAnswer: `${title} $x`, topic: 'T' })) };
+  const one = await c.call('POST', '/import/questions', body);
+  assert.deepEqual([one.imported, one.already], [3, 0]);
+  const again = await c.call('POST', '/import/questions', { ...body, questions: [...body.questions, { title: 'D' }] });
+  assert.deepEqual([again.imported, again.already, again.collectionId], [1, 3, one.collectionId]);
+  assert.deepEqual([(await c.call('POST', '/import/questions', body)).imported], [0]);
+  const full = (await c.call('GET', `/collections/${one.collectionId}?full=1`)).collection.questions;
+  assert.deepEqual(full.map((q) => q.title), ['A', 'B', 'C', 'D']); assert.equal(full[1].theoryAnswer, 'B $x');
+  assert.equal((await c.call('GET', `/collections/${one.collectionId}`)).collection.questions[0].theoryAnswer, undefined);
+});

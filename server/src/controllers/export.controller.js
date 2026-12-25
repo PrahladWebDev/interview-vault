@@ -199,8 +199,10 @@ function sanitizeImportedQuestion(raw) {
 }
 
 // POST /api/import/questions  { questions: [ ...exported question objects ] }
-// Only JSON is supported for import (Markdown/PDF exports are for reading,
-// not reliable round-tripping). Imported questions are always created fresh
+// The website reads JSON and Markdown files and sends the questions here. With
+// "collection", they also go into the collection of that name, and the ones that
+// are already in it are left as they are (so a file can be uploaded again).
+// Imported questions are always created fresh
 // under the importing user - ids, owner, timestamps, and revision state from
 // the source file are ignored.
 export const importQuestions = asyncHandler(async (req, res) => {
@@ -212,14 +214,21 @@ export const importQuestions = asyncHandler(async (req, res) => {
     throw ApiError.badRequest('Cannot import more than 500 questions at once');
   }
 
+  const owner = req.user._id;
+  const name = typeof req.body.collection === 'string' ? req.body.collection.trim().slice(0, 100) : '';
+  const collection = name && ((await Collection.findOne({ owner, name })) || new Collection({ owner, name, color: '#2447B8' }));
+  const inside = new Set(collection ? await Question.distinct('title', { owner, _id: { $in: collection.questions } }) : []);
+
   const toCreate = [];
   let skipped = 0;
+  let already = 0;
   for (const raw of incoming) {
     const clean = sanitizeImportedQuestion(raw || {});
     if (!clean) {
       skipped += 1;
       continue;
     }
+    if (inside.has(clean.title)) { already += 1; continue; }
     const doc = new Question({ ...clean, owner: req.user._id });
     if (doc.solved) { // solved questions go straight into the revision box
       doc.solvedAt = new Date();
@@ -229,15 +238,19 @@ export const importQuestions = asyncHandler(async (req, res) => {
     toCreate.push(doc);
   }
 
+  if (!toCreate.length && already) return res.json({ success: true, imported: 0, skipped, already, collectionId: collection._id, questions: [] });
   if (toCreate.length === 0) throw ApiError.badRequest('No valid questions found in the import file');
 
   const created = await Question.insertMany(toCreate);
+  if (collection) { collection.questions.push(...created.map((q) => q._id)); await collection.save(); }
   await recordActivity(req.user, { type: 'imported', title: `${created.length} question${created.length === 1 ? '' : 's'}` });
 
-  res.status(201).json({
+  return res.status(201).json({
     success: true,
     imported: created.length,
     skipped,
+    already,
+    collectionId: collection?._id,
     questions: created,
   });
 });

@@ -50,7 +50,8 @@ export default function Collection() {
   return (
     <>
       <PageTitle title={c.name} text={c.description} back={['/collections', 'collections']}>
-        <button className="btn btn-pen" onClick={() => setOpen('add')}>Add questions</button>
+        {c.questions.length > 0 && <Link className="btn btn-pen" to={`/collections/${id}/read`}>Read all</Link>}
+        <button className="btn" onClick={() => setOpen('add')}>Add questions</button>
         <button className="btn" onClick={() => setOpen('share')}>{c.shareId ? 'Shared' : 'Share'}</button>
         <Menu label="More">{(close) => <><MenuItem onClick={() => { close(); setOpen('edit'); }}>Edit name</MenuItem>{[['pdf', 'PDF'], ['markdown', 'Markdown'], ['json', 'JSON']].map(([f, l]) => <MenuItem key={f} onClick={() => { close(); exportCollection(id, c.name, { format: f }).catch(() => toast('The file could not be made. Try again.', 'error')); }}>Download as {l}</MenuItem>)}<MenuItem className="text-red" onClick={() => { close(); remove(); }}>Delete collection</MenuItem></>}</Menu>
       </PageTitle>

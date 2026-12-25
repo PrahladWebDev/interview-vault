@@ -42,7 +42,7 @@ export const createCollection = asyncHandler(async (req, res) => {
 export const getCollection = asyncHandler(async (req, res) => {
   const collection = await Collection.findOne({ _id: req.params.id, owner: req.user._id }).populate(
     'questions',
-    QUESTION_PREVIEW_FIELDS
+    req.query.full ? `${QUESTION_PREVIEW_FIELDS} description theoryAnswer codeExamples explanation` : QUESTION_PREVIEW_FIELDS
   );
   if (!collection) throw ApiError.notFound('Collection not found');
   res.json({ success: true, collection });

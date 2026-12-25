@@ -21,7 +21,7 @@ export default function Today() {
       <>
         <h1 className="mb-6 text-[2.2rem]">Welcome, {user.name.split(' ')[0]}</h1>
         <Empty title="Your card box is empty" text="Start with a ready pack of questions, paste a list you already have, or write your first card. When you mark a question as solved, it goes into the box and comes back on the right day.">
-          <Link className="btn btn-pen" to="/add?from=packs">Choose a question pack</Link><Link className="btn" to="/add">Write a question</Link>
+          <Link className="btn btn-pen" to="/add?from=packs">Choose a question pack</Link><Link className="btn" to="/add?from=file">Upload my notes</Link><Link className="btn" to="/add">Write a question</Link>
         </Empty>
       </>
     );

@@ -28,7 +28,7 @@ export default function Collections() {
   const { data, error, refetch } = useQuery({ queryKey: ['collections'], queryFn: collections.list, refetchOnMount: 'always' });
   return (
     <>
-      <PageTitle title="Collections" text="Questions kept together, in your own order. You can share one with a link."><button className="btn btn-pen" onClick={() => setForm(true)}>New collection</button></PageTitle>
+      <PageTitle title="Collections" text="Questions kept together, in your own order. You can share one with a link."><Link className="btn" to="/add?from=file">Upload a file</Link><button className="btn btn-pen" onClick={() => setForm(true)}>New collection</button></PageTitle>
       {error && !data ? <LoadError error={errorText(error)} retry={refetch} /> : !data ? <Loading /> : data.length ? (
         <ul className="grid gap-x-5 gap-y-8 pt-4 sm:grid-cols-2 lg:grid-cols-3">
           {data.map((c) => (
